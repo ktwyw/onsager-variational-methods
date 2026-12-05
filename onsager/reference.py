@@ -59,12 +59,20 @@ def duct_flow_rate(b=1.0, terms=200):
     Lengths are in units of the half-width and the result is Q * eta / (G a**4),
     where G is the pressure gradient.  For the square duct (b = 1) it is 0.56231.
     """
+    if b <= 0:
+        raise ValueError("aspect ratio b must be positive")
+    if terms < 1:
+        raise ValueError("terms must be at least 1")
     s = sum(math.tanh(n * math.pi * b / 2) / n**5 for n in range(1, 2 * terms, 2))
     return 4 * b / 3 * (1 - 192 / (math.pi**5 * b) * s)
 
 
 def duct_velocity(x, y, b=1.0, terms=200):
     """Exact velocity w * eta / (G a**2) in the rectangular duct of duct_flow_rate."""
+    if b <= 0:
+        raise ValueError("aspect ratio b must be positive")
+    if terms < 1:
+        raise ValueError("terms must be at least 1")
     x, y = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
     w = np.zeros(x.shape)
     for k, n in enumerate(range(1, 2 * terms, 2)):
@@ -114,8 +122,10 @@ def thin_film_fv(h0, edges, t_eval, geometry="axisymmetric", bond=0.0, theta_e=0
         raise ValueError("geometry must be 'axisymmetric' or 'planar'")
     n_, m_ = exponents
     if theta_e > 0:
-        if b is None:
-            raise ValueError("a precursor thickness b is needed when theta_e > 0")
+        if b is None or b <= 0:
+            raise ValueError("a positive precursor thickness b is needed when theta_e > 0")
+        if n_ == m_:
+            raise ValueError("exponents (n, m) must be distinct when theta_e > 0")
         B = (n_ - 1) * (m_ - 1) * theta_e**2 / (2 * b * (n_ - m_))
 
     def rhs(t, h):
@@ -206,11 +216,16 @@ def hopper_shape(m, n=721):
 
 
 def hopper_perimeter(m, n=1 << 14):
-    """Perimeter of Hopper's shape with parameter m < 1, in units of a0.
+    """Perimeter of Hopper's shape with parameter 0 <= m <= 1, in units of a0.
 
     Computed as the integral of |dz/dzeta| around the unit circle; the trapezoidal
     rule converges geometrically because the integrand is smooth and periodic.
+    At m = 1 (two touching cylinders of radius a0) the perimeter is 4 pi.
     """
+    if not (0.0 <= m <= 1.0):
+        raise ValueError("m must lie in [0, 1]")
+    if m == 1.0:
+        return 4.0 * math.pi
     zeta = np.exp(2j * np.pi * np.arange(n) / n)
     C = np.sqrt(2.0) * (1 - m * m) / np.sqrt(1 + m * m)
     return 2 * np.pi * float(np.mean(np.abs(C * (1 - m * zeta**2) / (1 + m * zeta**2) ** 2)))
@@ -339,22 +354,25 @@ def mason_weaver(z, t, alpha, n_terms=300, n_quad=600):
         exp(-alpha z / 2) [cos(n pi z) - alpha / (2 n pi) sin(n pi z)] exp(-lambda_n t),
         lambda_n = n^2 pi^2 / alpha + alpha / 4 ,
 
-    which are orthogonal with the weight exp(alpha z).  The series converges
-    slowly at short times when alpha is large (lambda_n grows only as n^2/alpha);
-    alpha should not exceed a few hundred.
+    whose modal projections are evaluated in closed form (``n_quad`` is accepted
+    for backwards compatibility).  Individual terms scale as
+    exp(alpha (1 - z) / 2 - alpha t / 4), so double-precision cancellation sets
+    in when alpha * (2 - t) exceeds ~140 (alpha >= ~70 at short times); use
+    sedimentation_fv in that regime.
     """
+    if alpha <= 0:
+        raise ValueError("alpha must be positive")
+    if t < 0:
+        raise ValueError("t must be non-negative")
     z = np.asarray(z, dtype=float)
-    x, w = np.polynomial.legendre.leggauss(n_quad)
-    zq, wq = 0.5 * (x + 1), 0.5 * w
     norm = -np.expm1(-alpha)
     out = alpha * np.exp(-alpha * z) / norm
-    deviation = (1 - alpha * np.exp(-alpha * zq) / norm) * np.exp(alpha * zq)
     for n in range(1, n_terms + 1):
         k = n * np.pi
-        mode_q = np.exp(-alpha * zq / 2) * (np.cos(k * zq) - alpha / (2 * k) * np.sin(k * zq))
-        a = np.sum(wq * deviation * mode_q) / np.sum(wq * mode_q**2 * np.exp(alpha * zq))
-        out = out + a * np.exp(-(k * k / alpha + alpha / 4) * t) * np.exp(-alpha * z / 2) * (
-            np.cos(k * z) - alpha / (2 * k) * np.sin(k * z))
+        lam = k * k / alpha + alpha / 4.0
+        coeff = 2.0 * alpha * k * k / (k * k + alpha * alpha / 4.0) ** 2
+        decay = (-1) ** n * np.exp(0.5 * alpha * (1.0 - z) - lam * t) - np.exp(-0.5 * alpha * z - lam * t)
+        out = out + coeff * decay * (np.cos(k * z) - (alpha / (2.0 * k)) * np.sin(k * z))
     return out
 
 
@@ -366,6 +384,12 @@ def gel_sphere_roots(G_over_K, n):
     These fix the relaxation rates  (M/f a^2) alpha_n^2  of a swelling gel sphere of radius a
     with a stress-free surface (Peters and Candau; Li and Tanaka).  For G = 0 they are n pi.
     """
+    if G_over_K < 0:
+        raise ValueError("G_over_K must be non-negative")
+    if n < 0:
+        raise ValueError("n must be non-negative")
+    if n == 0:
+        return np.array([], dtype=float)
     from scipy.optimize import brentq
     ratio = G_over_K / (1 + 4 * G_over_K / 3)
     def h(a):
@@ -482,6 +506,10 @@ def cahn_hilliard_spectral(phi0, box, t_eval, dfdphi, dt, stabilisation=2.0):
 
     Returns an array of snapshots, shape (len(t_eval),) + phi0.shape.
     """
+    if box <= 0:
+        raise ValueError("box must be positive")
+    if dt <= 0:
+        raise ValueError("dt must be positive")
     phi = np.array(phi0, dtype=float)
     n = phi.shape[0]
     k = 2 * np.pi * np.fft.fftfreq(n, d=box / n)
@@ -493,8 +521,14 @@ def cahn_hilliard_spectral(phi0, box, t_eval, dfdphi, dt, stabilisation=2.0):
     else:
         raise ValueError("phi0 must be 1D or a square 2D array")
     t_eval = np.asarray(t_eval, dtype=float)
+    if t_eval.ndim != 1 or len(t_eval) == 0:
+        raise ValueError("t_eval must be a non-empty 1D sequence")
+    if np.any(t_eval < 0):
+        raise ValueError("t_eval must be non-negative")
+    if np.any(np.diff(t_eval) < 0):
+        raise ValueError("t_eval must be non-decreasing")
     targets = np.rint(t_eval / dt).astype(int)
-    if np.any(np.abs(targets * dt - t_eval) > 1e-9 * max(1.0, t_eval.max())):
+    if np.any(np.abs(targets * dt - t_eval) > 1e-9 * max(1.0, float(t_eval.max()))):
         raise ValueError("the times in t_eval must be multiples of dt")
     S = stabilisation
     hat, nonlin = np.fft.fftn(phi), np.fft.fftn(dfdphi(phi))
@@ -593,16 +627,26 @@ def director_fd(theta0, t_eval, torque, diffusivity=1.0, rtol=1e-9, atol=1e-12):
     from scipy.sparse import diags
     theta0 = np.asarray(theta0, dtype=float)
     n = len(theta0)
+    if n == 0:
+        raise ValueError("theta0 must be non-empty")
     dz2 = (1.0 / (n + 1)) ** 2
     def rhs(t, th):
-        lap = np.empty_like(th)
-        lap[1:-1] = th[2:] - 2 * th[1:-1] + th[:-2]
-        lap[0] = th[1] - 2 * th[0]
-        lap[-1] = th[-2] - 2 * th[-1]
+        if n == 1:
+            lap = -2.0 * th
+        else:
+            lap = np.empty_like(th)
+            lap[1:-1] = th[2:] - 2 * th[1:-1] + th[:-2]
+            lap[0] = th[1] - 2 * th[0]
+            lap[-1] = th[-2] - 2 * th[-1]
         return diffusivity * lap / dz2 + torque(th)
-    pattern = diags([np.ones(n - 1), np.ones(n), np.ones(n - 1)], [-1, 0, 1])
+    if n == 1:
+        pattern = diags([np.ones(1)], [0])
+    else:
+        pattern = diags([np.ones(n - 1), np.ones(n), np.ones(n - 1)], [-1, 0, 1])
     sol = solve_ivp(rhs, (t_eval[0], t_eval[-1]), theta0, t_eval=t_eval, method="BDF",
                     rtol=rtol, atol=atol, jac_sparsity=pattern)
+    if not sol.success:   # pragma: no cover
+        raise RuntimeError(sol.message)
     return sol.y.T
 
 
@@ -617,5 +661,8 @@ def freedericksz_twist_angle(h):
     if h <= 1:
         return 0.0
     # solve for p = 1 - m = cos^2(phi_m) on a log scale: for strong fields p is far below 1e-16
-    log_p = brentq(lambda q: 2 / math.pi * ellipkm1(math.exp(q)) - h, -700.0, 0.0, xtol=1e-14)
+    residual = lambda q: 2 / math.pi * ellipkm1(math.exp(q)) - h
+    if residual(-700.0) <= 0.0:
+        return 0.5 * math.pi
+    log_p = brentq(residual, -700.0, 0.0, xtol=1e-14)
     return math.acos(math.sqrt(math.exp(log_p)))

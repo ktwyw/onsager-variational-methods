@@ -21,6 +21,9 @@ __all__ = ["rayleighian", "friction_matrix", "kinetic_equations", "rate_function
 
 def rayleighian(A, Phi, x, xdot):
     """R = Phi + dA/dt, with dA/dt = sum_i (dA/dx_i) xdot_i."""
+    x, xdot = list(x), list(xdot)
+    if len(x) != len(xdot):
+        raise ValueError("x and xdot must have the same length")
     return Phi + sum(sp.diff(A, xi) * vi for xi, vi in zip(x, xdot))
 
 
@@ -70,6 +73,9 @@ def rate_function(equations, x, xdot, parameters=None):
     parameters is a dict {symbol: number} for the constants in the equations.
     """
     parameters = parameters or {}
+    x, xdot = list(x), list(xdot)
+    if len(x) != len(xdot):
+        raise ValueError("x and xdot must have the same length")
     exprs = [equations[v].subs(parameters) for v in xdot]
-    f = sp.lambdify(list(x), exprs, "numpy")
+    f = sp.lambdify(x, exprs, "numpy")
     return lambda t, y: f(*y)
