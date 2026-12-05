@@ -414,3 +414,97 @@ def test_director_fd_matches_the_exact_twist_and_the_linear_rate():
     t = np.linspace(0.0, 1.0, 6)
     early = on.director_fd(1e-7 * np.sin(np.pi * z), t, torque, 1 / np.pi**2)
     assert np.polyfit(t, np.log(early[:, n // 2]), 1)[0] == pytest.approx(h * h - 1, rel=1e-3)
+
+
+# ------------------------------------------------------------------ edge cases & input guards
+
+def test_rayleighian_rejects_mismatched_lengths():
+    x, y, vx = sp.symbols("x y vx")
+    with pytest.raises(ValueError):
+        on.rayleighian(x**2 + y**2, vx**2, [x, y], [vx])
+    with pytest.raises(ValueError):
+        on.kinetic_equations(x**2 + y**2, vx**2, [x, y], [vx])
+    with pytest.raises(ValueError):
+        on.rate_function({vx: -x}, [x, y], [vx])
+
+
+def test_duct_validation():
+    for bad_b in (0.0, -1.0):
+        with pytest.raises(ValueError):
+            on.duct_flow_rate(bad_b)
+        with pytest.raises(ValueError):
+            on.duct_velocity(0.0, 0.0, b=bad_b)
+    with pytest.raises(ValueError):
+        on.duct_flow_rate(1.0, terms=0)
+    with pytest.raises(ValueError):
+        on.duct_velocity(0.0, 0.0, b=1.0, terms=0)
+
+
+def test_thin_film_validation():
+    edges = np.linspace(0.0, 1.0, 11)
+    h0 = np.ones(10)
+    with pytest.raises(ValueError):
+        on.thin_film_fv(h0, edges, [0.0, 0.1], theta_e=0.1, b=0.01, exponents=(3, 3))
+    with pytest.raises(ValueError):
+        on.thin_film_fv(h0, edges, [0.0, 0.1], theta_e=0.1, b=0.0)
+
+
+def test_hopper_perimeter_endpoints_and_bounds():
+    assert on.hopper_perimeter(0.0) == pytest.approx(2 * np.sqrt(2) * np.pi, rel=1e-12)
+    assert on.hopper_perimeter(1.0) == pytest.approx(4 * np.pi, rel=1e-12)
+    with pytest.raises(ValueError):
+        on.hopper_perimeter(-0.1)
+    with pytest.raises(ValueError):
+        on.hopper_perimeter(1.1)
+
+
+def test_mason_weaver_large_alpha_late_time_and_validation():
+    z = np.linspace(0.0, 1.0, 101)
+    # Previously overflowed exp(alpha * zq) at alpha > 709 and returned NaN.
+    prof = on.mason_weaver(z, 2.5, 800.0)
+    assert np.all(np.isfinite(prof))
+    assert prof[0] == pytest.approx(800.0, rel=1e-6)
+    edges = np.linspace(0.0, 1.0, 2001)
+    zc, fv = on.sedimentation_fv(np.ones(2000), edges, [0.0, 0.2], 50.0)
+    assert np.max(np.abs(on.mason_weaver(zc, 0.2, 50.0) - fv[-1])) < 2e-3
+    with pytest.raises(ValueError):
+        on.mason_weaver(z, 0.1, 0.0)
+    with pytest.raises(ValueError):
+        on.mason_weaver(z, -0.1, 5.0)
+
+
+def test_gel_sphere_roots_validation():
+    assert on.gel_sphere_roots(1.0, 0).size == 0
+    with pytest.raises(ValueError):
+        on.gel_sphere_roots(-0.5, 3)
+    with pytest.raises(ValueError):
+        on.gel_sphere_roots(1.0, -1)
+
+
+def test_cahn_hilliard_spectral_validation():
+    phi0 = np.full(16, 0.5)
+    dfdphi = lambda p: p
+    with pytest.raises(ValueError):
+        on.cahn_hilliard_spectral(phi0, 10.0, [0.0, 0.2, 0.1], dfdphi, 0.1)
+    with pytest.raises(ValueError):
+        on.cahn_hilliard_spectral(phi0, 10.0, [-0.1, 0.1], dfdphi, 0.1)
+    with pytest.raises(ValueError):
+        on.cahn_hilliard_spectral(phi0, 10.0, [], dfdphi, 0.1)
+    with pytest.raises(ValueError):
+        on.cahn_hilliard_spectral(phi0, 10.0, [0.0, 0.1], dfdphi, 0.0)
+    with pytest.raises(ValueError):
+        on.cahn_hilliard_spectral(phi0, -1.0, [0.0, 0.1], dfdphi, 0.1)
+
+
+def test_director_fd_single_node_and_validation():
+    t = np.array([0.0, 0.1, 0.2])
+    out = on.director_fd([0.5], t, lambda th: np.zeros_like(th), diffusivity=1.0)
+    # 1 interior node at z = 1/2 -> dz = 1/2, lap = -2*th -> dth/dt = -8*th
+    assert np.allclose(out[:, 0], 0.5 * np.exp(-8.0 * t), rtol=1e-7)
+    with pytest.raises(ValueError):
+        on.director_fd([], t, lambda th: np.zeros_like(th))
+
+
+def test_freedericksz_twist_angle_large_field():
+    assert on.freedericksz_twist_angle(500.0) == pytest.approx(np.pi / 2, abs=1e-15)
+    assert on.freedericksz_twist_angle(1e4) == pytest.approx(np.pi / 2, abs=1e-15)

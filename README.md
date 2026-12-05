@@ -94,8 +94,8 @@ length given by the Onsager principle.
 | Drying drop, deposit | particle paths in the cap | thin-film equation with solute transport | within 0.03 of the solute |
 | Deposit peak for fast evaporation | numerical | Man and Doi's closed form | to 3 decimals |
 | Dilute suspension settling | finite-volume solution | Mason and Weaver's exact series | 2 × 10⁻⁴, error ∝ Δ*z*² |
-| Settling, exponential trial (*L*/ℓ<sub>g</sub> = 2) | mean height of the particles | exact series | within 0.0012 *L* |
-| Settling, falling-front trial (*L*/ℓ<sub>g</sub> = 200) | mean height of the particles | exact series | within 0.003 *L* |
+| Settling, exponential trial (*L*/ℓ<sub>g</sub> = 2) | mean height of the particles | finite-volume solution | within 0.0012 *L* |
+| Settling, falling-front trial (*L*/ℓ<sub>g</sub> = 200) | mean height of the particles | finite-volume solution | within 0.003 *L* |
 | Concentrated suspension, upper edge | numerical | Kynch, *U*₀*K*(φ₀) | within 0.008 *L* |
 | Concentrated suspension, final state | numerical | equilibrium profile from the equation of state | 10⁻⁶ |
 | Gel sheet and gel sphere, swelling | finite elements (discretised Rayleighian) | exact series | 5 × 10⁻⁶, error ∝ *N*⁻² |
@@ -232,7 +232,7 @@ Sample solutions: [Chapter 1](solutions/part1_principle/01_solutions.ipynb) ·
 | `fit_cap` | apparent height, radius and contact angle of a thin drop |
 | `use_style`, `panel_label` | the plotting style of the figures |
 
-Run the tests with `pytest -q` (36 tests).
+Run the tests with `pytest -q` (47 tests).
 
 ## Repository layout
 
